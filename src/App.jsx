@@ -17,22 +17,136 @@ function checkWinner(board) {
   return null;
 }
 
-export default function App() {
+function hashPassword(password) {
+  let hash = 0;
+  for (let i = 0; i < password.length; i++) {
+    hash = (hash << 5) - hash + password.charCodeAt(i);
+    hash |= 0;
+  }
+  return `h${hash}`;
+}
+
+function loadUsers() {
+  const saved = localStorage.getItem('xo-users');
+  return saved ? JSON.parse(saved) : {};
+}
+
+function saveUsers(users) {
+  localStorage.setItem('xo-users', JSON.stringify(users));
+}
+
+function LoginScreen({ onLogin }) {
+  const [mode, setMode] = useState('login'); // 'login' | 'signup'
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+
+    const trimmedUser = username.trim();
+    if (!trimmedUser || !password) {
+      setError('Enter a username and password.');
+      return;
+    }
+
+    const users = loadUsers();
+
+    if (mode === 'signup') {
+      if (users[trimmedUser]) {
+        setError('That username is already taken.');
+        return;
+      }
+      users[trimmedUser] = hashPassword(password);
+      saveUsers(users);
+      onLogin(trimmedUser);
+    } else {
+      const stored = users[trimmedUser];
+      if (!stored || stored !== hashPassword(password)) {
+        setError('Incorrect username or password.');
+        return;
+      }
+      onLogin(trimmedUser);
+    }
+  }
+
+  return (
+    <main className="page">
+      <div className="login-panel">
+        <header className="panel-header">
+          <h1>Tic Tac Toe</h1>
+          <p className="subtitle">
+            {mode === 'login' ? 'Log in to keep track of your games.' : 'Create an account to get started.'}
+          </p>
+        </header>
+
+        <form className="login-form" onSubmit={handleSubmit}>
+          <label className="field">
+            <span>Username</span>
+            <input
+              type="text"
+              value={username}
+              onChange={e => setUsername(e.target.value)}
+              autoComplete="username"
+              autoFocus
+            />
+          </label>
+
+          <label className="field">
+            <span>Password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            />
+          </label>
+
+          {error && <p className="login-error">{error}</p>}
+
+          <button type="submit" className="reset-btn login-submit">
+            {mode === 'login' ? 'Log in' : 'Sign up'}
+          </button>
+        </form>
+
+        <button
+          type="button"
+          className="mode-toggle"
+          onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}
+        >
+          {mode === 'login' ? "Don't have an account? Sign up" : 'Already have an account? Log in'}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+function Game({ username, onLogout }) {
   const [board, setBoard] = useState(Array(9).fill(null));
   const [currentPlayer, setCurrentPlayer] = useState('X');
   const [winner, setWinner] = useState(null);
-  const [scores, setScores] = useState({ X: 0, O: 0, draw: 0 });
 
-  // Load past games from localStorage once, when the app first mounts
+  const scoresKey = `xo-scores-${username}`;
+  const historyKey = `xo-history-${username}`;
+
+  const [scores, setScores] = useState(() => {
+    const saved = localStorage.getItem(scoresKey);
+    return saved ? JSON.parse(saved) : { X: 0, O: 0, draw: 0 };
+  });
+
   const [history, setHistory] = useState(() => {
-    const saved = localStorage.getItem('xo-history');
+    const saved = localStorage.getItem(historyKey);
     return saved ? JSON.parse(saved) : [];
   });
 
-  // Whenever history changes, save it back to localStorage automatically
   useEffect(() => {
-    localStorage.setItem('xo-history', JSON.stringify(history));
-  }, [history]);
+    localStorage.setItem(scoresKey, JSON.stringify(scores));
+  }, [scores, scoresKey]);
+
+  useEffect(() => {
+    localStorage.setItem(historyKey, JSON.stringify(history));
+  }, [history, historyKey]);
 
   function handleClick(i) {
     if (board[i] || winner) return;
@@ -46,14 +160,13 @@ export default function App() {
       setWinner(result);
       setScores(prev => ({ ...prev, [result]: prev[result] + 1 }));
 
-      // Record this finished game into history
       const record = {
         id: Date.now(),
         board: newBoard,
         winner: result,
         playedAt: new Date().toLocaleString(),
       };
-      setHistory(prev => [record, ...prev]); // newest first
+      setHistory(prev => [record, ...prev]);
     } else {
       setCurrentPlayer(currentPlayer === 'X' ? 'O' : 'X');
     }
@@ -77,9 +190,12 @@ export default function App() {
     <main className="page">
       <div className="layout">
         <div className="panel">
-          <header className="panel-header">
-            <h1>Tic Tac Toe</h1>
-            <p className="subtitle">Take turns. First to three wins.</p>
+          <header className="panel-header game-header">
+            <div>
+              <h1>Tic Tac Toe</h1>
+              <p className="subtitle">Signed in as {username}</p>
+            </div>
+            <button className="logout-btn" onClick={onLogout}>Log out</button>
           </header>
 
           <div className={`turn-badge ${currentPlayer === 'O' ? 'o-turn' : ''}`}>
@@ -153,4 +269,26 @@ export default function App() {
       </div>
     </main>
   );
+}
+
+export default function App() {
+  const [currentUser, setCurrentUser] = useState(() => {
+    return localStorage.getItem('xo-current-user') || null;
+  });
+
+  function handleLogin(username) {
+    localStorage.setItem('xo-current-user', username);
+    setCurrentUser(username);
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('xo-current-user');
+    setCurrentUser(null);
+  }
+
+  if (!currentUser) {
+    return <LoginScreen onLogin={handleLogin} />;
+  }
+
+  return <Game username={currentUser} onLogout={handleLogout} />;
 }
